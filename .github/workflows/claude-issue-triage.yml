@@ -1,0 +1,150 @@
+name: Claude Issue Triage
+
+on:
+  issues:
+    types: [opened, edited]
+
+concurrency:
+  group: issue-triage-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    # No correr para bots, ni cuando el issue menciona @claude (eso ya lo
+    # atiende claude.yml), y solo para issues reales (no PRs).
+    if: |
+      github.event.sender.type != 'Bot' &&
+      github.event.issue.pull_request == null &&
+      !contains(github.event.issue.title, '@claude') &&
+      !contains(github.event.issue.body, '@claude')
+    permissions:
+      contents: read
+      issues: write
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Run Claude Issue Triage
+        id: claude-triage
+        uses: anthropics/claude-code-action@v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_args: |
+            --allowed-tools "Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue edit:*),Bash(gh issue comment:*),Bash(gh api:*),Bash(gh label list:*)"
+          prompt: |
+            Eres un triager técnico para el repositorio de Tetris en `${{ github.repository }}`,
+            issue #${{ github.event.issue.number }}.
+
+            ## Objetivo
+            Analizar el issue y dejarlo listo para que alguien (persona o Claude)
+            pueda implementar la solución directamente, sin tener que investigar
+            desde cero.
+
+            ## Contexto del repo
+            Lee `CLAUDE.md` en la raíz del repo para entender la arquitectura
+            (todo vive en `game.js`: board, piezas, `collide`, `tryRotate`,
+            `loop`, `lockPiece`, scoring, `draw`, input por teclado). Usa Read/
+            Grep/Glob sobre `game.js`, `index.html` y `style.css` según haga
+            falta para fundamentar el diagnóstico en código real, citando
+            líneas y nombres de función concretos. No inventes causas sin
+            haberlas verificado en el código.
+
+            ## Pasos
+
+            1. Obtén el issue completo:
+               `gh issue view $ISSUE_NUMBER --repo $REPO --json title,body,labels,comments,author`
+
+            2. Determina si hay información suficiente para diagnosticar.
+               - Si NO la hay (p. ej. título/descripción demasiado vagos, sin
+                 pasos de reproducción para un bug), aplica el label
+                 `needs-info` y en el comentario (ver formato abajo) enumera
+                 las preguntas concretas que faltan, en vez de inventar un
+                 análisis.
+               - Si SÍ la hay, continúa normalmente.
+
+            3. Clasifica el issue eligiendo labels **únicamente** de esta
+               lista fija (no crees labels nuevos, no uses otros nombres):
+
+               - Tipo (exactamente uno): `bug`, `feature`, `enhancement`,
+                 `docs`, `question`, `refactor`
+               - Área (uno o más): `area:gameplay`, `area:rendering`,
+                 `area:input`, `area:scoring`, `area:ui`, `area:build`
+               - Prioridad (exactamente uno): `priority:high`,
+                 `priority:medium`, `priority:low`
+               - Tamaño (exactamente uno): `size:S`, `size:M`, `size:L`
+               - Estado: `needs-info` (solo si aplica, ver paso 2)
+
+               Aplica los labels elegidos con:
+               `gh issue edit $ISSUE_NUMBER --repo $REPO --add-label "label1,label2,..."`
+
+               Si el issue ya tenía labels de esta misma lista fija que ya no
+               correspondan según tu nuevo análisis (por ejemplo el issue fue
+               editado y cambió de alcance), quítalos con
+               `gh issue edit $ISSUE_NUMBER --repo $REPO --remove-label "labelViejo"`
+               antes de añadir los nuevos. No toques labels que no pertenezcan
+               a esta lista fija (por si el repo tiene otros labels externos).
+
+            4. Redacta el diagnóstico en español con este formato exacto
+               (Markdown), empezando siempre por el marcador HTML oculto en
+               la primera línea:
+
+               ```
+               <!-- claude-triage -->
+               ## 🔍 Diagnóstico automático
+
+               **Resumen:** <1-2 frases de qué se pide o qué falla>
+
+               **Clasificación:** <tipo> · <área(s)> · <prioridad> · <tamaño>
+
+               **Análisis técnico**
+               - <causa raíz probable o punto de intervención>
+               - <archivos y funciones implicadas, ej. `game.js:123` — `lockPiece`>
+               - <interacciones a vigilar, ej. "collide es la fuente de verdad para movimiento, rotación y ghost">
+
+               **Enfoque de solución propuesto**
+               1. <paso concreto>
+               2. <paso concreto>
+
+               **Criterios de aceptación**
+               - [ ] <verificable jugando en el navegador, sin suite de tests>
+
+               **Riesgos / información faltante**
+               - <o "Ninguno">
+               ```
+
+               Si aplicaste `needs-info` en el paso 2, usa el mismo formato
+               pero reemplaza "Análisis técnico" y "Enfoque de solución" por
+               una lista de las preguntas concretas que necesitas para poder
+               diagnosticar, y dejas "Criterios de aceptación" vacío o con
+               "Pendiente de más información".
+
+            5. Publica o actualiza el comentario de forma idempotente (esto
+               es importante: el issue puede editarse varias veces y no debe
+               acumular comentarios duplicados):
+
+               a. Busca un comentario existente que ya contenga el marcador
+                  `<!-- claude-triage -->`:
+                  `gh api repos/$REPO/issues/$ISSUE_NUMBER/comments --jq '.[] | select(.body | startswith("<!-- claude-triage -->")) | .id'`
+
+               b. Si existe un ID, actualiza ese comentario en vez de crear
+                  uno nuevo:
+                  `gh api --method PATCH repos/$REPO/issues/comments/<id> -f body="<contenido>"`
+                  (usa un archivo temporal con `-F body=@archivo.md` si el
+                  contenido tiene comillas o saltos de línea problemáticos
+                  para el shell).
+
+               c. Si no existe, crea el comentario nuevo:
+                  `gh issue comment $ISSUE_NUMBER --repo $REPO --body-file archivo.md`
+
+            No modifiques el título ni el cuerpo original del issue bajo
+            ninguna circunstancia — solo labels y el comentario de
+            diagnóstico.
