@@ -39,7 +39,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           claude_args: |
-            --allowed-tools "Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue edit:*),Bash(gh issue comment:*),Bash(gh api:*),Bash(gh label list:*)"
+            --allowed-tools "Read,Grep,Glob,Write,Bash(gh issue view:*),Bash(gh issue edit:*),Bash(gh issue comment:*),Bash(gh api:*),Bash(gh label list:*)"
           prompt: |
             Eres un triager técnico para el repositorio de Tetris en `${{ github.repository }}`,
             issue #${{ github.event.issue.number }}.
@@ -131,19 +131,22 @@ jobs:
                es importante: el issue puede editarse varias veces y no debe
                acumular comentarios duplicados):
 
-               a. Busca un comentario existente que ya contenga el marcador
+               a. Usa la herramienta **Write** (no Bash/heredoc) para crear
+                  el archivo `/tmp/triage-comment.md` con el contenido exacto
+                  del comentario del paso 4. No intentes crear el archivo con
+                  `cat`, `echo` o similares por Bash: esos comandos no están
+                  permitidos y la llamada será denegada.
+
+               b. Busca un comentario existente que ya contenga el marcador
                   `<!-- claude-triage -->`:
                   `gh api repos/$REPO/issues/$ISSUE_NUMBER/comments --jq '.[] | select(.body | startswith("<!-- claude-triage -->")) | .id'`
 
-               b. Si existe un ID, actualiza ese comentario en vez de crear
+               c. Si existe un ID, actualiza ese comentario en vez de crear
                   uno nuevo:
-                  `gh api --method PATCH repos/$REPO/issues/comments/<id> -f body="<contenido>"`
-                  (usa un archivo temporal con `-F body=@archivo.md` si el
-                  contenido tiene comillas o saltos de línea problemáticos
-                  para el shell).
+                  `gh api --method PATCH repos/$REPO/issues/comments/<id> -F body=@/tmp/triage-comment.md`
 
-               c. Si no existe, crea el comentario nuevo:
-                  `gh issue comment $ISSUE_NUMBER --repo $REPO --body-file archivo.md`
+               d. Si no existe, crea el comentario nuevo:
+                  `gh issue comment $ISSUE_NUMBER --repo $REPO --body-file /tmp/triage-comment.md`
 
             No modifiques el título ni el cuerpo original del issue bajo
             ninguna circunstancia — solo labels y el comentario de
