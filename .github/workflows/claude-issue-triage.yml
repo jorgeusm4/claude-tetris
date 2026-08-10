@@ -49,6 +49,11 @@ jobs:
             pueda implementar la solución directamente, sin tener que investigar
             desde cero.
 
+            Todo lo que comentes en el issue debe estar escrito en formato
+            Markdown válido, del tipo que GitHub renderiza correctamente
+            (encabezados, listas, checkboxes, bloques de código con
+            triple backtick, etc.).
+
             ## Contexto del repo
             Lee `CLAUDE.md` en la raíz del repo para entender la arquitectura
             (todo vive en `game.js`: board, piezas, `collide`, `tryRotate`,
