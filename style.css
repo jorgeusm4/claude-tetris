@@ -184,6 +184,29 @@ body {
   outline-offset: 2px;
 }
 
+/* ---- Skin selector ---- */
+.skin-section select {
+  background: var(--kbd-bg);
+  border: 1px solid var(--kbd-border);
+  color: var(--text);
+  border-radius: 4px;
+  padding: 4px 6px;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.skin-section select:focus-visible {
+  outline: 2px solid var(--value-color);
+  outline-offset: 2px;
+}
+
+:root[data-skin="neon"] #board,
+:root[data-skin="neon"] #next-canvas {
+  background: #050510;
+  border-color: #1a1a2e;
+}
+
 /* ---- Controles ---- */
 .controls ul {
   list-style: none;
